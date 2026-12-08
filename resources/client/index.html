@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3D Model Viewer</title>
+  <link rel="stylesheet" href="style.css?v=6">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="region-select-box" class="region-select-box" style="display:none;"></div>
+
+  <!-- Walking Mode Crosshair & Floating HUD -->
+  <div id="walk-crosshair" class="walk-crosshair" style="display:none;"></div>
+  <div id="walk-banner" class="walk-banner" style="display:none;">
+    <span>🚶 <strong>Walk Mode</strong> — Click anywhere to look around (or drag) · <strong>WASD</strong> Move · <strong>↑/↓</strong> Height · <strong>Q/E</strong> Zoom · <strong>Esc</strong> Cursor</span>
+  </div>
+  <div id="walk-hud" class="walk-hud" style="display:none;">
+    <span id="walk-hud-height" class="walk-hud-pill" title="Use Up/Down arrows (or 1/2/3 presets) to change eye height">Eye: 5'4" (64")</span>
+    <span id="walk-hud-zoom" class="walk-hud-pill" title="Use Q/E or Scroll wheel to zoom">Zoom: 1.0×</span>
+    <span id="walk-hud-lock" class="walk-hud-pill muted">Click view to lock mouse · F: Inspect</span>
+  </div>
+
+  <!-- Floating UI Overlay -->
+  <div id="ui-container">
+    <!-- Region Comment Composer (shown after Ctrl+Drag rectangle) -->
+    <div class="card region-composer-card" id="region-composer-card" style="display:none;">
+      <div class="card-header">
+        <h3>Region Comment</h3>
+        <button id="btn-cancel-region" class="icon-btn" title="Cancel (Esc)">✕</button>
+      </div>
+      <div class="region-preview-wrap">
+        <img id="region-crop-preview" class="region-crop-preview" alt="Selected region snapshot">
+      </div>
+      <div class="region-detected-label">Detected in rectangle:</div>
+      <div id="region-detected-chips" class="selected-chips"></div>
+      <div class="comment-composer" style="border-top:none; margin-top:6px; padding-top:0;">
+        <textarea id="region-comment-input" class="comment-textarea" rows="2" placeholder="Describe what to change in this region... (⌘/Ctrl+Enter)"></textarea>
+        <button id="btn-save-region-comment" class="primary-btn">💬 Save Region Comment</button>
+      </div>
+    </div>
+
+    <div class="card inspector-card" id="inspector-card">
+      <div class="card-header">
+        <h3>Component Details</h3>
+        <button id="btn-clear-selection" class="icon-btn" title="Deselect all (Esc)" style="display:none;">✕</button>
+      </div>
+      <div id="inspector-empty" class="inspector-empty">
+        <p>Click to inspect · <strong>Shift+Click</strong> multi-select · <strong>Ctrl+Drag</strong> box comment.</p>
+      </div>
+      <div id="inspector-details" class="inspector-details" style="display:none;">
+        <div class="inspect-title-row">
+          <h4 id="inspect-title" class="inspect-title">Component Name</h4>
+          <span id="inspect-scope-badge" class="badge">IN-SCOPE</span>
+        </div>
+        <div id="selected-chips" class="selected-chips" style="display:none;"></div>
+        <pre id="inspect-json" class="json-block"></pre>
+        <div class="inspect-action-row" style="margin-top: 8px;">
+          <button id="btn-toggle-comp-vis" class="vis-cycle-btn">👁️ Opaque (Clickable)</button>
+        </div>
+
+        <div class="comment-composer" id="comment-composer">
+          <label for="comment-input" class="composer-label">Comment on Selection</label>
+          <textarea id="comment-input" class="comment-textarea" rows="2" placeholder="Describe change for selected component(s)... (⌘/Ctrl+Enter)"></textarea>
+          <button id="btn-add-comment" class="primary-btn">💬 Add Comment</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card comments-card" id="comments-card">
+      <div class="card-header" id="comments-toggle">
+        <div class="comments-header-left">
+          <h3>Open Comments</h3>
+          <span id="open-comments-count" class="badge">0</span>
+        </div>
+        <span class="chevron" id="comments-chevron">▼</span>
+      </div>
+      <div id="comments-body" class="comments-body">
+        <div id="comments-list" class="comments-list">
+          <p class="comments-empty">No open comments yet. Select components or Ctrl+Drag a box to add one.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card layers-card" id="layers-card">
+      <div class="card-header" id="layers-toggle">
+        <h3>Layers & Visibility</h3>
+        <span class="chevron">▼</span>
+      </div>
+      <div class="layers-list" id="layers-list"></div>
+      <div class="control-help" style="margin-top: 6px;">
+        <small>Cycle: 👁️ Opaque → 🌫️ X-Ray (Click-thru) → 🚫 Hidden</small>
+      </div>
+    </div>
+
+    <div class="card controls-card">
+      <div class="btn-group mode-btn-group" style="margin-bottom: 8px;">
+        <button id="btn-walk-mode" class="mode-toggle-btn" title="Toggle First-Person Walk Mode (V)">🚶 Walk Mode</button>
+        <button id="btn-lighting-mode" class="mode-toggle-btn" title="Cycle Lighting: Daylight → Lamps → Bright Flat (L)">☀️ Daylight</button>
+      </div>
+      <div class="btn-group" id="orbit-preset-btns">
+        <button id="btn-reset" title="Reset View (R)">Reset</button>
+        <button id="btn-top" title="Top View">Top</button>
+        <button id="btn-front" title="Front View">Front</button>
+        <button id="btn-iso" title="Isometric View">3D Iso</button>
+      </div>
+      <div class="btn-group" id="walk-preset-btns" style="display:none;">
+        <button id="btn-walk-seat" title="Seated Eye Height (1)">Seated 3'6"</button>
+        <button id="btn-walk-stand" title="Standing Eye Height (2)">Stand 5'4"</button>
+        <button id="btn-walk-tall" title="Tall Eye Height (3)">Tall 6'0"</button>
+        <button id="btn-walk-reset" title="Reset Walk Pose & Zoom (R)">Respawn</button>
+      </div>
+      <div class="control-help" id="control-help-text">
+        <small>Drag: Orbit · Right/Shift+Drag: Pan · Ctrl+Drag: Box Comment · Scroll: Zoom</small>
+      </div>
+    </div>
+  </div>
+
+  <div id="loading-overlay">
+    <div class="spinner"></div>
+    <div id="loading-text">Loading 3D Model...</div>
+  </div>
+
+  <script type="module" src="app.js?v=8"></script>
+</body>
+</html>
